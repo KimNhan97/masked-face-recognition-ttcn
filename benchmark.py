@@ -595,14 +595,19 @@ def evaluate_identity_disjoint_from_predictions() -> Path:
             y_true = np.array(all_true, dtype=int)
             y_pred = np.array(all_preds, dtype=int)
             tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+            tpr = (tp / (tp + fn) * 100.0) if (tp + fn) > 0 else 0.0
+            tnr = (tn / (tn + fp) * 100.0) if (tn + fp) > 0 else 0.0
+            bal_acc = (tpr + tnr) / 2.0
             out_rows.append({
                 "Dataset": ds_name,
                 "Model": mname,
                 "Unique Identities": len(all_ids),
                 "Evaluated Disjoint Pairs": len(y_true),
                 "Accuracy (%)": round(accuracy_score(y_true, y_pred) * 100.0, 2),
+                "Balanced Accuracy (%)": round(bal_acc, 2),
+                "TPR / Recall (%)": round(tpr, 2),
+                "TNR / Specificity (%)": round(tnr, 2),
                 "Precision (%)": round(precision_score(y_true, y_pred, zero_division=0) * 100.0, 2),
-                "Recall (%)": round(recall_score(y_true, y_pred, zero_division=0) * 100.0, 2),
                 "F1-score (%)": round(f1_score(y_true, y_pred, zero_division=0) * 100.0, 2),
                 "TP": int(tp),
                 "FP": int(fp),

@@ -63,23 +63,27 @@ Tải các tệp pretrained từ repository gốc của từng tác giả và đ
 
 ---
 
-## 3. Lệnh chạy kiểm thử, thực nghiệm & tái lập
+## 3. Lệnh chạy kiểm thử, thực nghiệm & phạm vi tái lập
 
-### 3.1. Chạy bộ kiểm thử đơn vị (không cần trọng số PyTorch nặng hay dữ liệu nội bộ)
+> **Phân biệt phạm vi tái lập từ repository công khai:**
+> - **Chạy được ngay sau khi clone & cài thư viện:** Bộ kiểm thử đơn vị (`tests/`) và tái tính thống kê chia tách danh tính từ các tệp `ketqua/benchmark/predictions_*.csv` đã lưu sẵn (`--identity-disjoint-only`).
+> - **Cần tự chuẩn bị thêm tệp ngoài GitHub:** Chạy lại toàn bộ `python benchmark.py` yêu cầu tải thêm 4 tệp trọng số (Mục 2.2) và bộ dữ liệu `MFR2`, `RMFRD_eval` (Mục 2.3); chạy `run_pipeline_demo.py` yêu cầu có thêm các video trong `HDvideo/` và ảnh mẫu trong `blacklist/` (không công khai trên GitHub).
+
+### 3.1. Chạy bộ kiểm thử đơn vị (không cần trọng số hay dữ liệu nội bộ)
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
 ### 3.2. Chạy benchmark định lượng trên `MFR2` và `RMFRD_eval`
 ```powershell
-# Kiểm tra danh sách 5 cấu hình mô hình
+# Tái tính ngay bảng Strict 5-Fold Identity-Disjoint (Balanced Accuracy, TPR, TNR) từ predictions_*.csv có sẵn
+python benchmark.py --identity-disjoint-only
+
+# Kiểm tra danh sách 5 cấu hình mô hình (yêu cầu đã đặt đủ trọng số tại Mục 2.2)
 python -c "import benchmark; print([m['name'] for m in benchmark.build_models()])"
 
-# Chạy toàn bộ benchmark (tạo benchmark_results.csv, benchmark_detailed.csv, benchmark_identity_disjoint.csv)
+# Chạy toàn bộ benchmark từ ảnh gốc (yêu cầu đủ trọng số Mục 2.2 và dữ liệu Mục 2.3)
 python benchmark.py
-
-# Hoặc tính nhanh bảng chia tách danh tính từ các tệp predictions_*.csv đã lưu sẵn
-python benchmark.py --identity-disjoint-only
 ```
 
 ### 3.3. Chạy pipeline theo cấu hình YAML (RTSP qua biến môi trường)
