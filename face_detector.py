@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import site
-import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,43 +10,13 @@ from typing import Any
 import cv2
 import face_recognition
 import numpy as np
-import torch
 
 from blacklist_classifier import BlacklistClassifier
 from rtsp_stream_client import RTSPStreamClient
 
 from face_detection_config import FaceDetectionConfig, mask_rtsp_url
 
-ROOT = Path(__file__).resolve().parent
-_root_norm = os.path.normcase(str(ROOT))
-sys.path = [p for p in sys.path if os.path.normcase(os.path.abspath(p or ".")) != _root_norm]
-for site_pkg in site.getsitepackages():
-    if os.path.isdir(site_pkg) and site_pkg not in sys.path:
-        sys.path.insert(0, site_pkg)
-user_site = site.getusersitepackages()
-if user_site and user_site not in sys.path:
-    sys.path.insert(0, user_site)
-
 from ultralytics import YOLO
-sys.path.append(str(ROOT))
-
-
-def enable_legacy_torch_load() -> None:
-    """Make torch.load compatible with older Ultralytics checkpoints on PyTorch 2.6+."""
-    if getattr(torch.load, "__wrapped__", False):
-        return
-
-    original_load = torch.load
-
-    def patched_load(*args: Any, **kwargs: Any) -> Any:
-        kwargs.setdefault("weights_only", False)
-        return original_load(*args, **kwargs)
-
-    patched_load.__wrapped__ = True
-    torch.load = patched_load
-
-
-enable_legacy_torch_load()
 
 
 @dataclass
@@ -89,6 +57,8 @@ class FaceDetector:
 
     def detect(self) -> list[FaceDetectionResult]:
         self.results = []
+        if self.source_type == "rtsp":
+            raise ValueError("Use run() for a private stream")
         if self.source_type == "image":
             self._detect_from_image()
         else:

@@ -19,15 +19,16 @@ SPEC.loader.exec_module(face_detect_demo)
 
 class TestFaceDetectDemoConfig(unittest.TestCase):
     def test_load_config(self):
-        cfg = face_detect_demo.load_config(ROOT / "face_detect_config.yaml")
+        with patch.dict(os.environ, {"RTSP_URL": "rtsp://example.invalid/live"}):
+            cfg = face_detect_demo.load_config(ROOT / "face_detect_config.yaml")
         self.assertEqual(cfg["model"], "yolov11n-face.pt")
         self.assertEqual(cfg["source_type"], "rtsp")
         self.assertTrue(str(cfg["source"]).startswith("rtsp://"))
         self.assertNotIn("192.168.", str(cfg["source"]))
 
     def test_mask_rtsp_url_hides_credentials(self):
-        masked = mask_rtsp_url("rtsp://myuser:mysecret@10.0.0.5:554/stream")
-        self.assertEqual(masked, "rtsp://***:***@10.0.0.5:554/stream")
+        masked = mask_rtsp_url("rtsp://myuser:mysecret@example.invalid:554/stream")
+        self.assertEqual(masked, "[private stream]")
         self.assertNotIn("mysecret", masked)
 
     def test_env_rtsp_url_required_and_resolved(self):
@@ -38,6 +39,6 @@ class TestFaceDetectDemoConfig(unittest.TestCase):
             with patch.dict(os.environ, {}, clear=True):
                 with self.assertRaises(ValueError):
                     _ = FaceDetectionConfig(cfg_dict).source
-            with patch.dict(os.environ, {"RTSP_URL": "rtsp://demo:pass123@10.1.1.2:554/live"}, clear=False):
+            with patch.dict(os.environ, {"RTSP_URL": "rtsp://demo:pass123@example.invalid:554/live"}, clear=False):
                 resolved = FaceDetectionConfig(cfg_dict).source
-                self.assertEqual(resolved, "rtsp://demo:pass123@10.1.1.2:554/live")
+                self.assertEqual(resolved, "rtsp://demo:pass123@example.invalid:554/live")

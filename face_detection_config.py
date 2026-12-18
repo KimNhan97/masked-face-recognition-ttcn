@@ -9,15 +9,31 @@ import yaml
 
 
 def mask_rtsp_url(value: Any) -> str:
-    """Mask username:password in RTSP/HTTP URLs before logging or saving to JSON."""
-    text = str(value)
-    return re.sub(r"^([a-zA-Z]+://)([^/@:]+):([^/@]+)@", r"\1***:***@", text)
+    """Hide the whole URL including host, path, query and user information."""
+    return re.sub(r"(?i)\b(?:rtsps?|rtmp|https?)://[^\s]*", "[private stream]", str(value))
+
+
+def stream_from_env() -> str:
+    url = os.environ.get("RTSP_URL", "").strip()
+    if not re.fullmatch(r"(?i)rtsps?://[^\s/]+(?:/[^\s]*)?", url):
+        raise ValueError("RTSP_URL is missing or invalid")
+    return url
+
+
+def read_yaml(path: Path) -> dict[str, Any]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        raise ValueError("Invalid YAML configuration") from None
+    if not isinstance(data, dict):
+        raise ValueError("Expected a YAML mapping")
+    return data
 
 
 class FaceDetectionConfig:
     def __init__(self, config_path: str | os.PathLike[str] | dict[str, Any] | None = None) -> None:
         if isinstance(config_path, dict):
-            self.config_path = Path.cwd()
+            self.config_path = Path.cwd() / "face_detect_config.yaml"
             self.data = config_path
         else:
             self.config_path = Path(config_path or "face_detect_config.yaml")
@@ -30,12 +46,11 @@ class FaceDetectionConfig:
         if not self.config_path.exists():
             raise FileNotFoundError(f"Config file not found: {self.config_path}")
 
-        with self.config_path.open("r", encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+        return read_yaml(self.config_path)
 
     @property
     def model_path(self) -> Path:
-        return self._resolve_path(self.data.get("model")) or Path(self.data.get("model", "yolov11n-face.pt"))
+        return self._resolve_path(self.data.get("model") or "yolov11n-face.pt")
 
     @property
     def source(self) -> str | Path | None:
@@ -44,13 +59,9 @@ class FaceDetectionConfig:
             return None
 
         if isinstance(value, str) and value.strip() == "${RTSP_URL}":
-            env_url = os.environ.get("RTSP_URL", "").strip()
-            if not env_url:
-                raise ValueError("Environment variable RTSP_URL is not set while source is '${RTSP_URL}'.")
-            return env_url
-
-        if isinstance(value, str) and value.startswith(("rtsp://", "rtmp://", "http://", "https://")):
-            return value
+            return stream_from_env()
+        if isinstance(value, str) and "://" in value:
+            raise ValueError("Use the RTSP_URL environment variable for streams")
 
         if isinstance(value, os.PathLike):
             path = Path(value)
@@ -68,7 +79,7 @@ class FaceDetectionConfig:
             return source_type
 
         source_value = self.source
-        if isinstance(source_value, str) and source_value.startswith(("rtsp://", "rtmp://", "http://", "https://")):
+        if isinstance(source_value, str) and source_value.lower().startswith(("rtsp://", "rtsps://")):
             return "rtsp"
 
         suffix = Path(source_value).suffix.lower() if source_value else ""
@@ -114,29 +125,33 @@ class FaceDetectionConfig:
     @property
     def blacklist_dir(self) -> Path:
         value = self.data.get("blacklist_dir", "blacklist_faces")
-        if isinstance(value, str) and value.startswith(("rtsp://", "rtmp://", "http://", "https://")):
-            return Path(value)
+        if "://" in str(value):
+            raise ValueError("Expected a local path")
         path = Path(value)
-        if path.is_absolute():
-            return path
         return (self.config_path.parent / path).resolve()
 
     def _validate(self) -> None:
-        if not self.model_path.exists():
+        if not self.model_path.is_file():
             raise FileNotFoundError(f"Model file not found: {self.model_path}")
         if not self.source:
             raise FileNotFoundError("No source specified")
 
         source_value = self.source
-        if isinstance(source_value, str) and source_value.startswith(("rtsp://", "rtmp://", "http://", "https://")):
+        if self.source_type not in ("image", "video", "rtsp") or (
+            (self.source_type == "rtsp") != isinstance(source_value, str)
+        ):
+            raise ValueError("Invalid source_type for this source")
+        if not 0 <= self.conf <= 1 or min(self.imgsz, self.min_size, self.max_frames) <= 0:
+            raise ValueError("Invalid detection settings")
+        if isinstance(source_value, str):
             return
-        if not Path(source_value).exists():
+        if not Path(source_value).is_file():
             raise FileNotFoundError(f"Source file not found: {self.source}")
 
     def _resolve_path(self, value: str | os.PathLike[str] | None) -> Path | None:
         if value in (None, ""):
             return None
+        if "://" in str(value):
+            raise ValueError("Expected a local path")
         path = Path(value)
-        if path.is_absolute():
-            return path
         return (self.config_path.parent / path).resolve()

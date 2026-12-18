@@ -1,106 +1,59 @@
-# Giải pháp nhận diện đối tượng đeo khẩu trang trong danh sách tại điểm kiểm soát (Masked Face Recognition)
+# Giải pháp nhận diện đối tượng đeo khẩu trang trong danh sách tại điểm kiểm soát Hyundai, tích hợp hệ thống CCTV
 
-- **Sinh viên thực hiện:** Bùi Thị Kim Nhàn (MSSV: `65132360`, Lớp: `65.CNTT-2`, Trường Đại học Nha Trang)
-- **Giảng viên hướng dẫn:** TS. Phạm Thị Thu Thúy
-- **Đơn vị thực tập:** Công ty Cổ phần Công nghệ Long Sơn (Người hướng dẫn: Trần Viết Thi)
+Bùi Thị Kim Nhàn · 65132360 · 65.CNTT-2 · Trường Đại học Nha Trang
+Giảng viên hướng dẫn TS. Phạm Thị Thu Thúy · Công ty Cổ phần Công nghệ Long Sơn
 
----
+Nguyên mẫu Python so sánh năm cấu hình xác minh cặp ảnh và khảo sát đối sánh danh sách mẫu trên video ngoại tuyến. Kết quả video đếm lượt dự đoán trên vùng cắt. Thiếu nhãn chuẩn theo từng mặt nên chưa thể suy ra độ chính xác nhận diện tại cổng.
 
-## 1. Cấu trúc mã nguồn
+## Cài đặt trên Windows x64
 
-### Phần tự phát triển / tích hợp hệ thống
-- `face_detect_config.yaml`, `face_detection_config.py`: Cấu hình YAML (hỗ trợ biến môi trường `RTSP_URL`) và kiểm tra tham số pipeline.
-- `rtsp_stream_client.py`: Thu nhận luồng RTSP đa luồng (`threading.Lock`, `time.monotonic`).
-- `face_detector.py`: Phát hiện khuôn mặt (`YOLOv11n-face`), kiểm tra sơ bộ trạng thái khẩu trang heuristic và điều phối nhận diện.
-- `blacklist_classifier.py`: Bộ trích xuất đặc trưng và đối sánh danh sách theo dõi đa backend (`dlib` 128-D, `kd_maskinv` 512-D, `focusface` 512-D, `elasticface` 512-D).
-- `face_detect_demo.py`: Nạp cấu hình (`load_config`) và chạy pipeline theo cấu hình YAML.
-- `benchmark.py`: Đánh giá định lượng 5 cấu hình mô hình trên `MFR2` và `RMFRD_eval` theo cả giao thức `10-fold KFold` theo cặp và kiểm chứng chéo chia tách danh tính (`--identity-disjoint-only`), xuất `benchmark_results.csv` và `ketqua/benchmark/`.
-- `run_pipeline_demo.py`: Kiểm thử end-to-end trên video thực tế (lấy mẫu 15 khung hình/video), xuất video minh họa, `ketqua/pipeline_demo/internal_video_summary.csv` và in 2 bảng tổng hợp ra terminal.
-- `tests/`: Bộ kiểm thử đơn vị (`test_blacklist_classifier.py`, `test_face_detect_demo.py`, `test_rtsp.py`).
+Chạy PowerShell ở thư mục cha với Git và CPython 3.12 x64. Dùng thư mục mới để tránh ghi đè dữ liệu của lần chạy trước.
 
-### Phần kế thừa từ các repository mã nguồn mở (Submodules)
-- `masked-face-recognition-kd/`: https://github.com/fdbtrs/Masked-Face-Recognition-KD.git
-- `FocusFace/`: https://github.com/NetoPedro/FocusFace
-- `ElasticFace/`: https://github.com/fdbtrs/ElasticFace
-- `Self-restrained-Triplet-Loss/`: https://github.com/fdbtrs/Self-restrained-Triplet-Loss
-
-> **Lưu ý bảo mật & dữ liệu nội bộ:** Repository công khai **không** chứa thông tin đăng nhập RTSP thật, video camera nội bộ (`HDvideo/`), ảnh mẫu nhân sự (`blacklist/`) hay video kết quả có khuôn mặt thật. Các tệp trọng số (`.pt`, `.pth`, `.mdl`) và bộ dữ liệu công khai (`datasets/`) cũng không đưa trực tiếp lên GitHub do giới hạn dung lượng.
-
----
-
-## 2. Cài đặt môi trường & Chuẩn bị dữ liệu, trọng số
-
-### 2.1. Clone repository và cài thư viện (Python 3.12)
 ```powershell
 git clone --recurse-submodules https://github.com/KimNhan97/masked-face-recognition-ttcn.git
 cd masked-face-recognition-ttcn
-python -m pip install torch torchvision opencv-python ultralytics face_recognition scikit-learn psutil pyyaml matplotlib
-```
-
-### 2.2. Nguồn tải và vị trí đặt các tệp trọng số (Weights)
-Tải các tệp pretrained từ repository gốc của từng tác giả và đặt đúng vào các đường dẫn sau:
-- `yolov11n-face.pt`: đặt tại thư mục gốc (`masked-face-recognition-ttcn/yolov11n-face.pt`), nguồn: [akanametov/yolo-face](https://github.com/akanametov/yolo-face).
-- `masked-face-recognition-kd/weights/MaskInvHG_backbone.pth`: nguồn: [fdbtrs/Masked-Face-Recognition-KD](https://github.com/fdbtrs/Masked-Face-Recognition-KD).
-- `FocusFace/weights/focus_face_w_pretrained.mdl`: nguồn: [NetoPedro/FocusFace](https://github.com/NetoPedro/FocusFace).
-- `ElasticFace/weights/ElasticFaceArcAug_backbone.pth`: nguồn: [fdbtrs/ElasticFace](https://github.com/fdbtrs/ElasticFace).
-
-### 2.3. Nguồn tải và cấu trúc thư mục dữ liệu (Datasets)
-Đặt hai bộ dữ liệu công khai vào thư mục `datasets/` đúng cấu trúc mà `benchmark.py` đọc:
-1. **MFR2** (nguồn: [MaskTheFace / Anwar et al.](https://github.com/aqeelanwar/MaskTheFace)):
-   ```text
-   datasets/mfr2/mfr2/
-   ├── mfr2_labels.txt
-   ├── pairs.txt
-   └── <TenDanhTinh>/<TenDanhTinh>_0001.png ...
-   ```
-2. **RMFRD_eval** (trích lọc 98 danh tính / 1.000 cặp từ [WHU-RMFRD](https://github.com/X-zhangyang/Real-World-Masked-Face-Dataset)):
-   ```text
-   datasets/rmfrd_eval/
-   ├── manifest.csv
-   ├── pairs.csv
-   └── images/<TenDanhTinh>/(masked|unmasked)/*.jpg
-   ```
-
----
-
-## 3. Lệnh chạy kiểm thử, thực nghiệm & phạm vi tái lập
-
-> **Phân biệt phạm vi tái lập từ repository công khai:**
-> - **Chạy được ngay sau khi clone & cài thư viện:** Bộ kiểm thử đơn vị (`tests/`) và tái tính thống kê chia tách danh tính từ các tệp `ketqua/benchmark/predictions_*.csv` đã lưu sẵn (`--identity-disjoint-only`).
-> - **Cần tự chuẩn bị thêm tệp ngoài GitHub:** Chạy lại toàn bộ `python benchmark.py` yêu cầu tải thêm 4 tệp trọng số (Mục 2.2) và bộ dữ liệu `MFR2`, `RMFRD_eval` (Mục 2.3); chạy `run_pipeline_demo.py` yêu cầu có thêm các video trong `HDvideo/` và ảnh mẫu trong `blacklist/` (không công khai trên GitHub).
-
-### 3.1. Chạy bộ kiểm thử đơn vị (không cần trọng số hay dữ liệu nội bộ)
-```powershell
+git submodule status
+py -3.12 -m venv .venv
+$env:Path = "$PWD\.venv\Scripts;$env:Path"
+python -m pip install -r requirements.txt
+python -m pip check
 python -m unittest discover -s tests -v
-```
-
-### 3.2. Chạy benchmark định lượng trên `MFR2` và `RMFRD_eval`
-```powershell
-# Tái tính ngay bảng Strict 5-Fold Identity-Disjoint (Balanced Accuracy, TPR, TNR) từ predictions_*.csv có sẵn
 python benchmark.py --identity-disjoint-only
-
-# Kiểm tra danh sách 5 cấu hình mô hình (yêu cầu đã đặt đủ trọng số tại Mục 2.2)
-python -c "import benchmark; print([m['name'] for m in benchmark.build_models()])"
-
-# Chạy toàn bộ benchmark từ ảnh gốc (yêu cầu đủ trọng số Mục 2.2 và dữ liệu Mục 2.3)
-python benchmark.py
+python audit_cv.py
 ```
 
-### 3.3. Chạy pipeline theo cấu hình YAML (RTSP qua biến môi trường)
-```powershell
-$env:RTSP_URL = "rtsp://<username>:<password>@<camera-ip>:554/stream"
-python face_detect_demo.py --config face_detect_config.yaml
-```
+Nếu đã clone thiếu submodule, chạy `git submodule update --init --recursive`. Thư viện face-recognition-models 0.3.0 cần pkg_resources nên phải giữ setuptools 80.9.0 trong venv. Cảnh báo ngừng hỗ trợ API này có thể xuất hiện. Máy khác chưa có wheel dlib phù hợp có thể cần CMake và MSVC Build Tools để biên dịch. Các phiên bản trực tiếp trong requirements.txt dùng cho test và tái tính. Phiên bản đo gốc được lưu riêng.
 
-### 3.4. Chạy pipeline end-to-end trên video (khi có thư mục `HDvideo/` và `blacklist/`)
-```powershell
-python -u run_pipeline_demo.py --samples 15
-```
+## Bốn mức kiểm chứng
 
----
+1. **Kiểm thử đơn vị** dùng dữ liệu nhỏ hoặc mô phỏng, không mở camera.
+2. **Tái tính từ điểm có sẵn** dùng mười tệp `ketqua/benchmark/predictions_*.csv`. Lệnh với --identity-disjoint-only tái tạo benchmark_identity_disjoint.csv và fold_overlap_audit.csv theo giao thức gốc. Chạy thêm audit_cv.py để tính lại từ cột score, bỏ qua y_pred và fold_threshold. Kết quả trong runs/audit gồm audit_metrics.csv và audit_folds.csv. Bản tham chiếu nằm trong ketqua/benchmark.
+3. **Suy luận lại từ ảnh** cần các tệp bên dưới. Chạy `python benchmark.py` trong bản sao riêng. Lệnh thay các CSV benchmark, dự đoán và environment_info.json. Sau đó chạy `python audit_cv.py --datasets datasets` để đối chiếu thứ tự cặp, trạng thái khẩu trang và tính lại nhóm tệp trùng SHA-256 từ ảnh. Không có ảnh thì chỉ dùng content_groups.json đã lưu. Biểu đồ lưu trong Git là ảnh tĩnh của lần đo gốc.
+4. **Video riêng** cần YOLO, ba mạng nhận diện, ảnh mẫu hợp lệ trong blacklist/ và bốn tệp video theo run_pipeline_demo.py trong HDvideo/. Chạy `python -u run_pipeline_demo.py --samples 15` trên bản sao riêng. Trong ketqua/pipeline_demo/, frames_*.json nằm ở từng thư mục mô hình và ghi chỉ số yêu cầu/đọc được. CSV tổng hợp đếm lần đọc thành công. CSV chi tiết có một dòng mỗi vùng cắt. Hiệu blacklist_hits − nhan_hits là số cảnh báo nhãn khác. Hiệu faces_detected − blacklist_hits là số lượt không cảnh báo. Tốc độ gồm tua, đọc, xử lý, vẽ và ghi minh họa trong vòng lặp. Tùy chọn ghi video khác nhau giữa các cấu hình.
 
-## 4. Kết quả thực nghiệm đã lưu sẵn trong repository
-- `benchmark_results.csv`: Tổng hợp `Accuracy`, `Precision`, `Recall`, `F1-score`, `ROC-AUC`, `Latency (ms)`, `FPS`, `RAM`, `CPU` trên `MFR2` (848 cặp) và `RMFRD_eval` (1.000 cặp).
-- `ketqua/benchmark/benchmark_detailed.csv` & `benchmark_identity_disjoint.csv`: Dữ liệu chi tiết 10-fold theo cặp và đối chứng chia tách danh tính.
-- `ketqua/benchmark/predictions_*.csv`, `environment_info.json`, `charts/*.png`: Dự đoán từng cặp, thông số phần cứng và 4 biểu đồ so sánh.
-- `ketqua/pipeline_demo/internal_video_summary.csv` & `internal_video_detections.csv`: Kết quả kiểm thử end-to-end trên 4 video thực tế (15 khung hình mẫu/video).
+## Tệp ngoài Git
+
+Đường dẫn tính từ gốc dự án. Chỉ nạp trọng số tin cậy, kiểm tra điều kiện sử dụng từng tài nguyên. Mã nguồn submodule và dữ liệu có thể có điều kiện sử dụng khác nhau.
+
+| Tệp | Nguồn | SHA-256 của tệp đã dùng |
+|---|---|---|
+| yolov11n-face.pt | [akanametov/yolo-face 1.0.0](https://github.com/akanametov/yolo-face/releases/download/1.0.0/yolov11n-face.pt) | 9420a9d4933940d2202f511d45df1750e3c1546dd9efc7a3985caae3bbbf7ed2 |
+| masked-face-recognition-kd/weights/MaskInvHG_backbone.pth | [Kho trọng số MaskInv](https://drive.google.com/drive/folders/1HMpNlECooNJ3d-on8KGTBEuxUjWnrT1I) | 98b9d24341b25c954408da7a2038fec51491284215c69c2a88f689ce5ca5c8e1 |
+| ElasticFace/weights/ElasticFaceArcAug_backbone.pth | [Cùng kho MaskInv](https://drive.google.com/drive/folders/1HMpNlECooNJ3d-on8KGTBEuxUjWnrT1I), kiến trúc từ ElasticFace | 096075e947b3aab1f36d90741082496e459234e9b52adfd549136b32dc1f6eca |
+| FocusFace/weights/focus_face_w_pretrained.mdl | [NetoPedro/FocusFace](https://huggingface.co/netopedro/FocusFace/tree/main) | b19116001b36fc2cec423eadda18aa3f0aa5d1dc55eeb52e9e8bb17f3e4e9e7b |
+
+- [MFR2](https://github.com/aqeelanwar/MaskTheFace) dùng datasets/mfr2/mfr2/ chứa mfr2_labels.txt, pairs.txt và các thư mục danh tính. Có 269 tệp ảnh, 266 tệp có mặt trong cặp.
+- [RMFRD](https://github.com/X-zhangyang/Real-World-Masked-Face-Dataset) là nguồn của tập con riêng datasets/rmfrd_eval/ gồm manifest.csv, pairs.csv và images/ID/masked hoặc images/ID/unmasked. Có 759 đường dẫn, 662 tham gia cặp. Tải kho gốc chưa đủ tái tạo đúng tập con. Cần đúng ánh xạ ảnh và thứ tự cặp. Không có chương trình tạo tập con trong kho này.
+- SRT chỉ được khảo sát lý thuyết. Kho con có EUM nhưng thiếu backbone MXNet tương ứng trong lần kiểm tra. ElasticFace-Arc là đối chứng độc lập.
+
+## Đọc số liệu
+
+Pair10 chia tuần tự 10 phần theo dòng. Có trùng người, ảnh và cặp giữa hiệu chỉnh và đánh giá. Strict5 chia danh tính đã sắp xếp với seed 42. Chỉ dùng cặp có cả hai đầu cùng phía trong từng fold. Không dùng cặp nối nhóm làm mẫu thử. Cặp đó vẫn có thể hiệu chỉnh ở fold khác. Hai giao thức giữ nguyên danh sách gốc để đối chiếu.
+
+Clean5 giữ cách chia người, lấy lần xuất hiện đầu tiên của mỗi cặp không phân thứ tự, loại mọi cặp chạm bốn đường dẫn thuộc hai nhóm tệp trùng nội dung trên RMFRD_eval. Còn 514 và 578 dòng ngoài fold. So khớp byte không phát hiện mọi ảnh gần giống hoặc người từng có trong dữ liệu huấn luyện. Kiểm tra độc lập báo lỗi nếu thiếu lớp. Tệp dự đoán làm tròn điểm đến sáu chữ số thập phân. BA là trung bình TPR và TNR trên các dự đoán gộp. MeanBA là trung bình không trọng số của BA từng fold. AUC so thứ hạng điểm thô, đồng hạng tính nửa điểm. Dlib dùng điểm âm khoảng cách khi đánh giá cặp, khoảng cách dương khi chạy video.
+
+benchmark_results.csv và benchmark_detailed.csv lưu số đo gốc trên CPU. FPS ở đây là ảnh/s của hàm trích đặc trưng. Cột RSS ghi theo MiB dù tên cột cũ dùng MB. Tệp environment_info.json mô tả lần đo cũ. Kết quả tốc độ phụ thuộc thiết bị và tải máy.
+
+## Nguồn ảnh, video và luồng
+
+Để thử ảnh hoặc video, sao chép face_detect_config.yaml thành demo.local.yaml, đặt source là đường dẫn tệp, chọn source_type là image hoặc video rồi chạy `python face_detect_demo.py --config demo.local.yaml`. Đường dẫn tương đối tính từ YAML. Với luồng được cấp phép, giữ biến `${RTSP_URL}` trong YAML và cấp giá trị qua môi trường riêng. Không lưu địa chỉ hoặc thông tin xác thực vào Git, dòng lệnh hay ảnh chụp màn hình. test_rtsp.py là tiện ích FFmpeg thủ công ngoài bộ test, có thể lộ tham số tiến trình cho người có quyền trên máy. Không chạy tiện ích đó với bí mật trên máy dùng chung. Báo cáo JSON, ảnh, video và CSV nội bộ chỉ lưu trong khu vực kiểm soát truy cập. Kiểm tra git status và từng tệp trước khi commit.

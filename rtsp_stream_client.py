@@ -6,6 +6,11 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from face_detection_config import stream_from_env
+
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
+
 import cv2
 import numpy as np
 
@@ -35,13 +40,13 @@ class RTSPStreamClient:
         self._lock = threading.Lock()
 
     def connect(self) -> bool:
-        self.cap = cv2.VideoCapture(self.stream_url, cv2.CAP_FFMPEG)
-        if not self.cap.isOpened():
-            self.cap.release()
-            self.cap = cv2.VideoCapture(self.stream_url)
+        try:
+            self.cap = cv2.VideoCapture(self.stream_url, cv2.CAP_FFMPEG)
             if not self.cap.isOpened():
-                self._connected = False
+                self.cap.release()
                 return False
+        except cv2.error:
+            raise RuntimeError("Cannot open private stream") from None
 
         self._connected = True
         self._running = True
@@ -57,7 +62,11 @@ class RTSPStreamClient:
     def _update(self) -> None:
         """Luồng chạy ngầm (Background Thread) liên tục đọc và xả bộ đệm của camera."""
         while self._running and self.cap is not None:
-            ok, frame = self.cap.read()
+            try:
+                ok, frame = self.cap.read()
+            except cv2.error:
+                self._running = False
+                return
             if ok and frame is not None:
                 # Dùng Lock để tránh xung đột dữ liệu khi luồng chính lấy ảnh
                 with self._lock:
@@ -120,10 +129,7 @@ class RTSPStreamClient:
 
 
 if __name__ == "__main__":
-    stream_url = os.environ.get(
-        "RTSP_URL",
-        "rtsp://username:password@<camera-ip>:554/stream",
-    )
+    stream_url = stream_from_env()
     # Test thử lấy 5 frame, mỗi frame cách nhau 2 giây
     client = RTSPStreamClient(stream_url=stream_url, save_dir="runs/rtsp_frames", max_frames=5, capture_interval_sec=2.0)
 

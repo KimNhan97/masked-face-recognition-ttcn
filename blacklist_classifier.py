@@ -76,7 +76,7 @@ class BlacklistClassifier:
             if not ckpt.exists():
                 raise FileNotFoundError(f"Missing weights file: {ckpt}")
             net = iresnet_cls(num_features=512)
-            net.load_state_dict(torch.load(ckpt, map_location=self.device))
+            net.load_state_dict(torch.load(ckpt, map_location=self.device, weights_only=True))
             net.to(self.device).eval()
             return net
 
@@ -87,7 +87,7 @@ class BlacklistClassifier:
             if not ckpt.exists():
                 raise FileNotFoundError(f"Missing weights file: {ckpt}")
             net = iresnet_cls(num_features=512)
-            net.load_state_dict(torch.load(ckpt, map_location=self.device))
+            net.load_state_dict(torch.load(ckpt, map_location=self.device, weights_only=True))
             net.to(self.device).eval()
             return net
 
@@ -106,7 +106,7 @@ class BlacklistClassifier:
         if not ckpt.exists():
             raise FileNotFoundError(f"Missing weights file: {ckpt}")
         net = ff_mod.FocusFace(identities=85742)
-        net.load_state_dict(torch.load(ckpt, map_location=self.device))
+        net.load_state_dict(torch.load(ckpt, map_location=self.device, weights_only=True))
         net.to(self.device).eval()
         return net
 
@@ -139,10 +139,7 @@ class BlacklistClassifier:
         candidates: list[Path] = []
         if blacklist_dir is not None:
             path = Path(str(blacklist_dir))
-            if path.is_absolute():
-                candidates.append(path)
-            else:
-                candidates.extend([Path.cwd() / path, Path(__file__).resolve().parent / path])
+            return path.resolve()
 
         fallback_names = ["blacklist", "blacklist_faces"]
         for name in fallback_names:
@@ -176,7 +173,6 @@ class BlacklistClassifier:
             return
 
         supported_suffixes = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
-        print(f"[INFO] Đang tải các ảnh mẫu Blacklist ({self.backend}) từ: {self.blacklist_dir}")
 
         for image_path in sorted(self.blacklist_dir.iterdir()):
             if not image_path.is_file() or image_path.suffix.lower() not in supported_suffixes:
@@ -191,12 +187,8 @@ class BlacklistClassifier:
             template_encoding = self.extract_embedding(face_crop, allow_full_crop_fallback=True)
             if template_encoding is not None:
                 self._templates.append((image_path.stem, template_encoding, rgb_img))
-                print(f" -> Đã nạp mẫu thành công: {image_path.name}")
-            else:
-                self._templates.append((image_path.stem, None, rgb_img))
-                print(f" -> [WARNING] Không trích xuất được embedding từ mẫu: {image_path.name}")
 
-        print(f"[INFO] Tổng số mẫu blacklist hợp lệ đã nạp: {len(self._templates)}")
+
 
     def identify_image(self, image: np.ndarray) -> tuple[str, str | None, float | None]:
         """Return (status, matched_identity, score) where score is L2 distance (dlib) or cosine similarity (512-D)."""
@@ -228,34 +220,11 @@ class BlacklistClassifier:
                     else best_score >= self.similarity_threshold
                 )
                 if matched:
-                    print(f"[MATCH SUCCESS] ({self.backend}) Khớp blacklist: {best_name} (score={best_score:.4f})")
                     return "blacklist", best_name, best_score
                 return "non_blacklist", best_name, best_score
 
         # Fallback histogram chỉ áp dụng cho template không trích xuất được khuôn mặt (ví dụ ảnh test tổng hợp)
-        try:
-            gray_target = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        except cv2.error:
-            return "non_blacklist", None, None
-        gray_target = cv2.resize(gray_target, (128, 128), interpolation=cv2.INTER_AREA)
-        hist_target = cv2.calcHist([gray_target], [0], None, [256], [0, 256])
-        cv2.normalize(hist_target, hist_target)
-
-        for name, template_encoding, template_image in self._templates:
-            if template_encoding is not None:
-                continue
-            try:
-                template_gray = cv2.cvtColor(template_image, cv2.COLOR_RGB2GRAY)
-                template_gray = cv2.resize(template_gray, (128, 128), interpolation=cv2.INTER_AREA)
-                hist_template = cv2.calcHist([template_gray], [0], None, [256], [0, 256])
-                cv2.normalize(hist_template, hist_template)
-                similarity = float(cv2.compareHist(hist_target, hist_template, cv2.HISTCMP_CORREL))
-                if similarity >= 0.90:
-                    print(f"[MATCH SUCCESS] Blacklist fallback ảnh mẫu: {name} (similarity={similarity:.4f})")
-                    return "blacklist", name, similarity
-            except Exception:
-                continue
-
+        # A histogram is not evidence of identity. Fail closed without embeddings.
         return "non_blacklist", None, None
 
     def classify_image(self, image: np.ndarray) -> str:

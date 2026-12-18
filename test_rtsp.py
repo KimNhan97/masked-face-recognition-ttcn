@@ -1,9 +1,8 @@
-import os
+from face_detection_config import stream_from_env
 import subprocess
 import cv2
 import numpy as np
 
-RTSP_URL = os.environ.get("RTSP_URL", "rtsp://username:password@<camera-ip>:554/live")
 
 WIDTH = 640
 HEIGHT = 480
@@ -25,12 +24,15 @@ def read_exact_bytes(stream, size: int) -> bytes:
 
 
 def main() -> None:
+    url = stream_from_env()
+    if "@" in url or "?" in url:
+        raise ValueError("Use face_detect_demo.py for authenticated streams")
     cmd = [
         "ffmpeg",
         "-rtsp_transport", "tcp",
         "-nostdin",
         "-loglevel", "error",
-        "-i", RTSP_URL,
+        "-i", url,
         "-f", "rawvideo",
         "-pix_fmt", "bgr24",
         "-vf", f"scale={WIDTH}:{HEIGHT}",
@@ -38,12 +40,12 @@ def main() -> None:
     ]
 
     print("[INFO] Đang kết nối RTSP...")
-    print("[INFO] Command:", " ".join(cmd))
+
 
     process = subprocess.Popen(
         cmd,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         stdin=subprocess.DEVNULL,
         bufsize=10**8,
     )
@@ -56,10 +58,6 @@ def main() -> None:
                 raw_frame = read_exact_bytes(process.stdout, frame_size)
             except EOFError as exc:
                 print(f"\n[ERROR] FFmpeg không trả về frame đầy đủ: {exc}")
-                error = process.stderr.read().decode("utf-8", errors="ignore")
-                if error:
-                    print("\n===== FFMPEG ERROR =====")
-                    print(error)
                 break
 
             frame = np.frombuffer(raw_frame, dtype=np.uint8).reshape((HEIGHT, WIDTH, 3))

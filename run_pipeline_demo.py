@@ -4,7 +4,6 @@ import argparse
 import csv
 import json
 import os
-import site
 import sys
 import time
 import warnings
@@ -22,15 +21,6 @@ import torch
 
 ROOT = Path(__file__).resolve().parent
 # Ensure installed ultralytics package takes priority over legacy local ultralytics/ directory
-_root_norm = os.path.normcase(str(ROOT))
-sys.path = [p for p in sys.path if os.path.normcase(os.path.abspath(p or ".")) != _root_norm]
-for sp in site.getsitepackages():
-    if os.path.isdir(sp) and sp not in sys.path:
-        sys.path.insert(0, sp)
-import ultralytics  # noqa: E402, F401
-sys.path.append(str(ROOT))
-
-from blacklist_classifier import BlacklistClassifier
 from face_detection_config import FaceDetectionConfig
 from face_detector import FaceDetector
 
@@ -102,7 +92,9 @@ def run_video_eval(
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open video: {video_path}")
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    src_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    if total_frames <= 0 or sample_count <= 0:
+        cap.release()
+        raise ValueError("Expected positive frame and sample counts")
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
@@ -117,12 +109,15 @@ def run_video_eval(
     t_start = time.perf_counter()
 
     records: list[dict[str, Any]] = []
+    sampled = []
     saved_snapshots = 0
     for fi in indices:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+        if not cap.set(cv2.CAP_PROP_POS_FRAMES, fi):
+            continue
         ok, frame = cap.read()
         if not ok or frame is None:
             continue
+        sampled.append(fi)
         dets = detector._detect_frame(frame, frame_index=fi, source_type="video")
         detector.results.extend(dets)
 
@@ -153,12 +148,15 @@ def run_video_eval(
     if writer is not None:
         writer.release()
 
+    (out_dir / f"frames_{video_path.stem}_{backend}.json").write_text(
+        json.dumps({"requested": indices, "read": sampled}), encoding="utf-8"
+    )
     detector.save_results_report(out_dir / f"report_{video_path.stem}_{backend}.json")
     return {
         "video": video_path.name,
         "backend": backend,
         "threshold": threshold,
-        "frames_sampled": len(indices),
+        "frames_sampled": len(sampled),
         "faces_detected": len(records),
         "blacklist_hits": sum(1 for r in records if r["blacklist_status"] == "blacklist"),
         "nhan_hits": sum(
@@ -166,7 +164,7 @@ def run_video_eval(
             if r["blacklist_status"] == "blacklist" and str(r["matched_identity"]).startswith("nhan")
         ),
         "elapsed_sec": round(elapsed, 2),
-        "pipeline_fps": round(len(indices) / elapsed, 2) if elapsed > 0 else 0.0,
+        "pipeline_fps": round(len(sampled) / elapsed, 2) if elapsed > 0 else 0.0,
         "rss_mb": round(rss_mb, 1),
         "cpu_pct": round(cpu_pct, 1),
         "records": records,
@@ -212,6 +210,8 @@ def main() -> None:
             "recognition_threshold": thr,
         })
         shared_detector = FaceDetector(shared_cfg)
+        if not shared_detector.blacklist_classifier._templates:
+            raise ValueError("No usable reference embeddings")
         for vp in videos:
             print(f"--- Đang xử lý video: {vp.name} ({backend}) ---")
             save_vid = (vp.stem in ("mask_nhan", "HD1") and backend in ("elasticface", "kd_maskinv", "focusface"))
@@ -234,11 +234,12 @@ def main() -> None:
         w.writeheader()
         w.writerows(summary_rows)
 
-    if all_records:
-        with (demo_root / "internal_video_detections.csv").open("w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=list(all_records[0].keys()))
-            w.writeheader()
-            w.writerows(all_records)
+    with (demo_root / "internal_video_detections.csv").open("w", newline="", encoding="utf-8") as f:
+        fields = ["video", "backend", "frame_index", "bbox", "det_conf", "mask_status",
+                  "blacklist_status", "matched_identity", "match_score"]
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(all_records)
 
     print("[OK] End-to-end pipeline demo outputs saved to:", demo_root)
     print_demo_tables(summary_rows, ROOT / "benchmark_results.csv")
@@ -300,7 +301,7 @@ def print_demo_tables(summary_rows: list[dict[str, Any]], benchmark_csv: Path) -
     if summary_rows:
         _print_table(
             "BẢNG 2: KẾT QUẢ CHẠY PIPELINE END-TO-END TRÊN 4 VIDEO NỘI BỘ",
-            ["Video kiểm thử", "Mô hình", "Ngưỡng", "Số mặt", "Tổng cảnh báo", "Đúng Nhàn", "Báo nhầm/khác*", "FPS", "Thời gian (s)", "RAM (MB)"],
+            ["Video kiểm thử", "Mô hình", "Ngưỡng", "Số mặt", "Tổng cảnh báo", "Nhãn nhan*", "Nhãn khác", "Không cảnh báo", "FPS", "Thời gian (s)", "RSS (MiB)"],
             [
                 [
                     str(r["video"]),
@@ -310,6 +311,7 @@ def print_demo_tables(summary_rows: list[dict[str, Any]], benchmark_csv: Path) -
                     str(r["blacklist_hits"]),
                     str(r["nhan_hits"]),
                     str(int(r["blacklist_hits"]) - int(r["nhan_hits"])),
+                    str(int(r["faces_detected"]) - int(r["blacklist_hits"])),
                     str(r["pipeline_fps"]),
                     str(r["elapsed_sec"]),
                     str(r["rss_mb"]),
@@ -318,7 +320,7 @@ def print_demo_tables(summary_rows: list[dict[str, Any]], benchmark_csv: Path) -
             ],
             align_right={2, 3, 4, 5, 6, 7, 8, 9},
         )
-        print("-> * Ghi chú Bảng 2: 'Báo nhầm/khác' = Tổng cảnh báo - Đúng Nhàn (trên HD1 không có Nhàn nên toàn bộ là báo nhầm).")
+        print("Đếm theo lượt phát hiện. Chưa có nhãn chuẩn để kết luận đúng hoặc sai.")
 
 
 if __name__ == "__main__":

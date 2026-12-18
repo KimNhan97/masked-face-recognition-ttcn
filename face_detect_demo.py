@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 from typing import Any
 
-import yaml
+
+os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
+os.environ.setdefault("OPENCV_LOG_LEVEL", "SILENT")
 
 from face_detector import FaceDetector
-from face_detection_config import FaceDetectionConfig, mask_rtsp_url
+from face_detection_config import FaceDetectionConfig, mask_rtsp_url, read_yaml, stream_from_env
 
 
 def load_config(config_path: str | os.PathLike[str] = "face_detect_config.yaml") -> dict[str, Any]:
@@ -16,10 +18,12 @@ def load_config(config_path: str | os.PathLike[str] = "face_detect_config.yaml")
     path = Path(config_path)
     if not path.is_absolute():
         path = (Path.cwd() / path).resolve()
-    with path.open("r", encoding="utf-8") as f:
-        data = yaml.safe_load(f) or {}
-    if isinstance(data.get("source"), str) and data["source"].strip() == "${RTSP_URL}":
-        data["source"] = os.environ.get("RTSP_URL", "rtsp://username:password@<camera-ip>:554/stream")
+    data = read_yaml(path)
+    source = data.get("source")
+    if isinstance(source, str) and source.strip() == "${RTSP_URL}":
+        data["source"] = stream_from_env()
+    elif isinstance(source, str) and "://" in source:
+        raise ValueError("Use the RTSP_URL environment variable for streams")
     return data
 
 
@@ -53,8 +57,8 @@ def main() -> None:
                 "unknown": "Không xác định khẩu trang",
             }.get(mask_status, "Không xác định khẩu trang")
             blacklist_text = (
-                "Người này thuộc danh sách blacklist" if blacklist_status == "blacklist"
-                else "Người này không thuộc danh sách blacklist"
+                "Kích hoạt cảnh báo" if blacklist_status == "blacklist"
+                else "Không kích hoạt cảnh báo"
             )
             print(
                 f"Result {idx}: frame={result.frame_index}, bbox={result.bbox}, {mask_text}, {blacklist_text}"
