@@ -2,6 +2,7 @@ import importlib.util
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -30,9 +31,13 @@ class TestFaceDetectDemoConfig(unittest.TestCase):
         self.assertNotIn("mysecret", masked)
 
     def test_env_rtsp_url_required_and_resolved(self):
-        with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(ValueError):
-                _ = FaceDetectionConfig(ROOT / "face_detect_config.yaml").source
-        with patch.dict(os.environ, {"RTSP_URL": "rtsp://demo:pass123@10.1.1.2:554/live"}, clear=False):
-            resolved = FaceDetectionConfig(ROOT / "face_detect_config.yaml").source
-            self.assertEqual(resolved, "rtsp://demo:pass123@10.1.1.2:554/live")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dummy_pt = Path(tmp_dir) / "dummy.pt"
+            dummy_pt.write_bytes(b"pt")
+            cfg_dict = {"model": str(dummy_pt), "source": "${RTSP_URL}", "source_type": "rtsp"}
+            with patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(ValueError):
+                    _ = FaceDetectionConfig(cfg_dict).source
+            with patch.dict(os.environ, {"RTSP_URL": "rtsp://demo:pass123@10.1.1.2:554/live"}, clear=False):
+                resolved = FaceDetectionConfig(cfg_dict).source
+                self.assertEqual(resolved, "rtsp://demo:pass123@10.1.1.2:554/live")
