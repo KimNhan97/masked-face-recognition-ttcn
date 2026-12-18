@@ -17,7 +17,7 @@ import torch
 from blacklist_classifier import BlacklistClassifier
 from rtsp_stream_client import RTSPStreamClient
 
-from face_detection_config import FaceDetectionConfig
+from face_detection_config import FaceDetectionConfig, mask_rtsp_url
 
 ROOT = Path(__file__).resolve().parent
 _root_norm = os.path.normcase(str(ROOT))
@@ -112,7 +112,7 @@ class FaceDetector:
                 capture_interval_sec=self.capture_interval_sec,
             )
             if not stream_client.connect():
-                raise RuntimeError(f"Cannot open RTSP stream: {self.source}")
+                raise RuntimeError(f"Cannot open RTSP stream: {mask_rtsp_url(self.source)}")
             try:
                 self.results, saved_paths, self.last_report_path = self.detect_from_stream(
                     stream_client,
@@ -147,7 +147,7 @@ class FaceDetector:
         save_path.parent.mkdir(parents=True, exist_ok=True)
 
         payload = {
-            "source": str(self.source),
+            "source": mask_rtsp_url(self.source),
             "source_type": self.source_type,
             "total_results": len(self.results),
             "results": [

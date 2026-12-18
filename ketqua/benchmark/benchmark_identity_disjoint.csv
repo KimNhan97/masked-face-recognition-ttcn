@@ -1,11 +1,11 @@
-Dataset,Model,Unique Identities,Pairs,Accuracy (%),Precision (%),Recall (%),F1-score (%),TP,FP,TN,FN,Mean ID-Disjoint Threshold
-MFR2,Baseline: dlib (strict),53,848,60.73,85.83,25.71,39.56,109,18,406,315,-0.662
-MFR2,Baseline: dlib (ROI fallback),53,848,72.17,69.58,78.77,73.89,334,146,278,90,-0.6913
-MFR2,ElasticFace-Arc (iResNet100),53,848,91.39,95.82,86.56,90.95,367,16,408,57,0.1385
-MFR2,Repo 1: KD-MaskInv (iResNet100),53,848,90.33,94.53,85.61,89.85,363,21,403,61,0.1547
-MFR2,Repo 2: FocusFace (iResNet100),53,848,83.73,91.57,74.29,82.03,315,29,395,109,0.431
-RMFRD_eval,Baseline: dlib (strict),98,1000,50.1,55.56,1.0,1.96,5,4,496,495,-0.6657
-RMFRD_eval,Baseline: dlib (ROI fallback),98,1000,62.1,64.79,53.0,58.31,265,144,356,235,-0.5961
-RMFRD_eval,ElasticFace-Arc (iResNet100),98,1000,66.9,69.98,59.2,64.14,296,127,373,204,0.102
-RMFRD_eval,Repo 1: KD-MaskInv (iResNet100),98,1000,67.1,70.02,59.8,64.51,299,128,372,201,0.1309
-RMFRD_eval,Repo 2: FocusFace (iResNet100),98,1000,57.3,59.29,46.6,52.18,233,160,340,267,0.3741
+Dataset,Model,Unique Identities,Evaluated Disjoint Pairs,Accuracy (%),Precision (%),Recall (%),F1-score (%),TP,FP,TN,FN,Mean ID-Disjoint Threshold
+MFR2,Baseline: dlib (strict),53,515,37.86,94.07,26.18,40.96,111,7,84,313,-0.6709
+MFR2,Baseline: dlib (ROI fallback),53,515,78.06,89.37,83.25,86.2,353,42,49,71,-0.7091
+MFR2,ElasticFace-Arc (iResNet100),53,515,88.35,99.19,86.56,92.44,367,3,88,57,0.1336
+MFR2,Repo 1: KD-MaskInv (iResNet100),53,515,87.18,97.86,86.32,91.73,366,8,83,58,0.1314
+MFR2,Repo 2: FocusFace (iResNet100),53,515,78.45,99.06,74.53,85.06,316,3,88,108,0.4299
+RMFRD_eval,Baseline: dlib (strict),98,585,15.38,100.0,1.0,1.98,5,0,85,495,-0.7205
+RMFRD_eval,Baseline: dlib (ROI fallback),98,585,59.66,91.25,58.4,71.22,292,28,57,208,-0.611
+RMFRD_eval,ElasticFace-Arc (iResNet100),98,585,62.56,95.47,59.0,72.93,295,14,71,205,0.1029
+RMFRD_eval,Repo 1: KD-MaskInv (iResNet100),98,585,64.1,93.15,62.6,74.88,313,23,62,187,0.1193
+RMFRD_eval,Repo 2: FocusFace (iResNet100),98,585,53.85,89.38,52.2,65.91,261,31,54,239,0.3539

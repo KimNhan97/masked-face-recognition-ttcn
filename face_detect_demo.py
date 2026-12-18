@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from face_detector import FaceDetector
-from face_detection_config import FaceDetectionConfig
+from face_detection_config import FaceDetectionConfig, mask_rtsp_url
 
 
 def load_config(config_path: str | os.PathLike[str] = "face_detect_config.yaml") -> dict[str, Any]:
@@ -33,7 +33,7 @@ def main() -> None:
 
     print(f"Loading model: {config.model_path}")
     print(f"Source type: {config.source_type}")
-    print(f"Source: {config.source}")
+    print(f"Source: {mask_rtsp_url(config.source)}")
     print(f"Output dir: {config.output_dir}")
 
     face_detector = FaceDetector(config)

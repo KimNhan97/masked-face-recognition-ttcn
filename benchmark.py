@@ -508,7 +508,7 @@ def _extract_ident(dataset_name: str, rel_path: str) -> str:
 
 
 def evaluate_identity_disjoint_from_predictions() -> Path:
-    """Evaluate 10-fold identity-disjoint threshold selection from saved predictions_*.csv."""
+    """Evaluate strict 5-fold identity-disjoint CV (both ends in G_test vs G_train, 0 overlap) and export fold audit."""
     model_specs = [
         ("dlib_strict", "Baseline: dlib (strict)"),
         ("dlib_roi", "Baseline: dlib (ROI fallback)"),
@@ -517,6 +517,8 @@ def evaluate_identity_disjoint_from_predictions() -> Path:
         ("focusface", "Repo 2: FocusFace (iResNet100)"),
     ]
     out_rows: list[dict[str, Any]] = []
+    fold_audit_rows: list[dict[str, Any]] = []
+
     for ds_name in ("MFR2", "RMFRD_eval"):
         for mkey, mname in model_specs:
             pred_path = OUT_DIR / f"predictions_{ds_name}_{mkey}.csv"
@@ -530,27 +532,78 @@ def evaluate_identity_disjoint_from_predictions() -> Path:
             id2s = np.array([_extract_ident(ds_name, r["path2"]) for r in rows])
             all_ids = np.array(sorted(set(id1s) | set(id2s)))
 
-            kf_id = KFold(n_splits=10, shuffle=True, random_state=42)
-            oof_preds = np.zeros_like(labels)
+            # 1) Audit original KFold(10, shuffle=False) overlap once per dataset
+            if mkey == "kd_maskinv_hg":
+                kf10 = KFold(n_splits=10, shuffle=False)
+                for f_idx, (tr, te) in enumerate(kf10.split(rows), start=1):
+                    tr_ids = {id1s[i] for i in tr} | {id2s[i] for i in tr}
+                    te_ids = {id1s[i] for i in te} | {id2s[i] for i in te}
+                    tr_imgs = {rows[i]["path1"] for i in tr} | {rows[i]["path2"] for i in tr}
+                    te_imgs = {rows[i]["path1"] for i in te} | {rows[i]["path2"] for i in te}
+                    fold_audit_rows.append({
+                        "Protocol": "KFold(10, shuffle=False)",
+                        "Dataset": ds_name,
+                        "Fold": f_idx,
+                        "Train_Pairs": len(tr),
+                        "Train_Idents": len(tr_ids),
+                        "Train_Images": len(tr_imgs),
+                        "Test_Pairs": len(te),
+                        "Test_Idents": len(te_ids),
+                        "Test_Images": len(te_imgs),
+                        "Overlap_Idents": len(tr_ids & te_ids),
+                        "Overlap_Images": len(tr_imgs & te_imgs),
+                    })
+
+            # 2) Strict 5-fold identity-disjoint: test pairs must have BOTH id1, id2 in G_test;
+            #    train pairs must have BOTH id1, id2 in G_train (guaranteed 0 identity & 0 image overlap).
+            kf_id = KFold(n_splits=5, shuffle=True, random_state=42)
+            all_preds: list[int] = []
+            all_true: list[int] = []
             fold_thrs: list[float] = []
-            for _, te_id_idx in kf_id.split(all_ids):
-                te_seed_ids = set(all_ids[te_id_idx])
-                te_mask = np.isin(id1s, list(te_seed_ids))
-                tr_mask = (~np.isin(id1s, list(te_seed_ids))) & (~np.isin(id2s, list(te_seed_ids)))
+            for f_idx, (tr_id_idx, te_id_idx) in enumerate(kf_id.split(all_ids), start=1):
+                g_tr = set(all_ids[tr_id_idx])
+                g_te = set(all_ids[te_id_idx])
+                tr_mask = np.isin(id1s, list(g_tr)) & np.isin(id2s, list(g_tr))
+                te_mask = np.isin(id1s, list(g_te)) & np.isin(id2s, list(g_te))
                 thr = best_accuracy_threshold(scores[tr_mask], labels[tr_mask])
                 fold_thrs.append(thr)
-                oof_preds[te_mask] = (scores[te_mask] >= thr).astype(int)
+                preds_f = (scores[te_mask] >= thr).astype(int)
+                all_preds.extend(preds_f.tolist())
+                all_true.extend(labels[te_mask].tolist())
 
-            tn, fp, fn, tp = confusion_matrix(labels, oof_preds, labels=[0, 1]).ravel()
+                if mkey == "kd_maskinv_hg":
+                    tr_i = np.where(tr_mask)[0]
+                    te_i = np.where(te_mask)[0]
+                    tr_ids = {id1s[i] for i in tr_i} | {id2s[i] for i in tr_i}
+                    te_ids = {id1s[i] for i in te_i} | {id2s[i] for i in te_i}
+                    tr_imgs = {rows[i]["path1"] for i in tr_i} | {rows[i]["path2"] for i in tr_i}
+                    te_imgs = {rows[i]["path1"] for i in te_i} | {rows[i]["path2"] for i in te_i}
+                    fold_audit_rows.append({
+                        "Protocol": "Strict_5Fold_IdentityDisjoint",
+                        "Dataset": ds_name,
+                        "Fold": f_idx,
+                        "Train_Pairs": int(np.sum(tr_mask)),
+                        "Train_Idents": len(tr_ids),
+                        "Train_Images": len(tr_imgs),
+                        "Test_Pairs": int(np.sum(te_mask)),
+                        "Test_Idents": len(te_ids),
+                        "Test_Images": len(te_imgs),
+                        "Overlap_Idents": len(tr_ids & te_ids),
+                        "Overlap_Images": len(tr_imgs & te_imgs),
+                    })
+
+            y_true = np.array(all_true, dtype=int)
+            y_pred = np.array(all_preds, dtype=int)
+            tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
             out_rows.append({
                 "Dataset": ds_name,
                 "Model": mname,
                 "Unique Identities": len(all_ids),
-                "Pairs": len(rows),
-                "Accuracy (%)": round(accuracy_score(labels, oof_preds) * 100.0, 2),
-                "Precision (%)": round(precision_score(labels, oof_preds, zero_division=0) * 100.0, 2),
-                "Recall (%)": round(recall_score(labels, oof_preds, zero_division=0) * 100.0, 2),
-                "F1-score (%)": round(f1_score(labels, oof_preds, zero_division=0) * 100.0, 2),
+                "Evaluated Disjoint Pairs": len(y_true),
+                "Accuracy (%)": round(accuracy_score(y_true, y_pred) * 100.0, 2),
+                "Precision (%)": round(precision_score(y_true, y_pred, zero_division=0) * 100.0, 2),
+                "Recall (%)": round(recall_score(y_true, y_pred, zero_division=0) * 100.0, 2),
+                "F1-score (%)": round(f1_score(y_true, y_pred, zero_division=0) * 100.0, 2),
                 "TP": int(tp),
                 "FP": int(fp),
                 "TN": int(tn),
@@ -565,6 +618,14 @@ def evaluate_identity_disjoint_from_predictions() -> Path:
             writer.writeheader()
             writer.writerows(out_rows)
         print(f"[OK] Saved identity-disjoint CV summary: {out_csv}")
+
+    audit_csv = OUT_DIR / "fold_overlap_audit.csv"
+    if fold_audit_rows:
+        with audit_csv.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(fold_audit_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(fold_audit_rows)
+        print(f"[OK] Saved fold overlap audit: {audit_csv}")
     return out_csv
 
 

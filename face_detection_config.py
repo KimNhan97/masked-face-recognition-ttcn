@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+def mask_rtsp_url(value: Any) -> str:
+    """Mask username:password in RTSP/HTTP URLs before logging or saving to JSON."""
+    text = str(value)
+    return re.sub(r"^([a-zA-Z]+://)([^/@:]+):([^/@]+)@", r"\1***:***@", text)
 
 
 class FaceDetectionConfig:
@@ -37,7 +44,10 @@ class FaceDetectionConfig:
             return None
 
         if isinstance(value, str) and value.strip() == "${RTSP_URL}":
-            return os.environ.get("RTSP_URL", "rtsp://username:password@<camera-ip>:554/stream")
+            env_url = os.environ.get("RTSP_URL", "").strip()
+            if not env_url:
+                raise ValueError("Environment variable RTSP_URL is not set while source is '${RTSP_URL}'.")
+            return env_url
 
         if isinstance(value, str) and value.startswith(("rtsp://", "rtmp://", "http://", "https://")):
             return value
