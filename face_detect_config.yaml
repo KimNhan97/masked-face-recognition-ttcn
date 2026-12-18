@@ -1,0 +1,12 @@
+model: yolov11n-face.pt
+source: ${RTSP_URL}         # Hoặc điền đường dẫn mẫu: rtsp://username:password@<camera-ip>:554/stream
+source_type: rtsp
+output_dir: ketqua/face_demo_rtsp
+conf: 0.25
+imgsz: 640
+min_size: 30
+max_frames: 10              # Giới hạn tối đa đúng 10 tấm
+capture_interval_sec: 3.0   # Chu kỳ lấy mẫu từ luồng RTSP (giây)
+blacklist_dir: blacklist
+show: true
+wait_ms: 0
